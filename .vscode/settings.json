@@ -1,0 +1,12 @@
+{
+    // Не проверять тесты и бенчмарки: у ядра без std их нет,
+    // и rust-analyzer выдавал бы ложные ошибки.
+    "rust-analyzer.cargo.allTargets": false,
+    "rust-analyzer.check.allTargets": false,
+    // Проверять код через clippy: он находит больше подозрительных мест, чем check.
+    "rust-analyzer.check.command": "clippy",
+    "editor.formatOnSave": true,
+    "[rust]": {
+        "editor.defaultFormatter": "rust-lang.rust-analyzer"
+    }
+}
