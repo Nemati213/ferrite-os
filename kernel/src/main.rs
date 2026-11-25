@@ -1,45 +1,37 @@
-// Ядро работает на «голом железе»: операционной системы под ним нет,
-// поэтому стандартная библиотека Rust (std) недоступна — только `core`.
 #![no_std]
-// Обычной функции `main` тоже нет: управление ядру передаёт загрузчик
-// через точку входа, объявленную макросом `entry_point!` ниже.
 #![no_main]
 
-// `#[macro_use]` делает макросы serial_print!/serial_println! из модуля
-// видимыми во всём остальном коде ядра.
 #[macro_use]
 mod serial;
+#[macro_use]
+mod console;
 
 use bootloader_api::{BootInfo, entry_point};
 use core::panic::PanicInfo;
 
-// Макрос создаёт настоящую точку входа `_start`, которую вызовет загрузчик,
-// и проверяет, что `kernel_main` имеет правильную сигнатуру.
 entry_point!(kernel_main);
 
-/// Главная функция ядра.
-///
-/// `boot_info` — сведения от загрузчика: карта памяти, framebuffer и т. д.
-/// Тип возврата `!` означает, что функция никогда не возвращается:
-/// ядру некуда «выйти», оно работает до выключения машины.
-fn kernel_main(_boot_info: &'static mut BootInfo) -> ! {
+fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     serial::init();
-    serial_println!("Ferrite OS: kernel started");
+
+    match boot_info.framebuffer.take() {
+        Some(framebuffer) => console::init(framebuffer),
+        None => serial_println!("No framebuffer, screen output is disabled"),
+    }
+
+    println!("Ferrite OS");
+    println!("kernel started");
 
     hlt_loop();
 }
 
-/// Вызывается при панике (например, при `panic!` или выходе за границу массива).
-/// Печатаем причину в последовательный порт и останавливаемся.
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
     serial_println!("KERNEL PANIC: {}", info);
+    console::print_panic(format_args!("\nKERNEL PANIC: {}\n", info));
     hlt_loop();
 }
 
-/// Бесконечный цикл, в котором процессор «спит» инструкцией `hlt`
-/// до следующего прерывания. В отличие от пустого `loop {}`,
-/// не грузит процессор на 100%.
 fn hlt_loop() -> ! {
     loop {
         x86_64::instructions::hlt();

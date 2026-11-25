@@ -1,3 +1,2 @@
-# Нестабильная возможность cargo: зависимость-артефакт (ядро в build-dependencies).
 [unstable]
 bindeps = true

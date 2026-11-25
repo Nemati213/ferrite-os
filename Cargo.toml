@@ -1,6 +1,3 @@
-# Корневой крейт: программа для хоста (Windows), которая
-#   1) при сборке (build.rs) собирает ядро и создаёт из него загрузочный образ;
-#   2) при запуске (src/main.rs) стартует QEMU с этим образом и диском данных.
 [package]
 name = "ferrite-os"
 version = "0.1.0"
@@ -11,14 +8,9 @@ default-run = "ferrite-os"
 members = ["kernel"]
 
 [build-dependencies]
-# Ядро подключается как «артефакт»: cargo соберёт его под голое железо
-# (x86_64-unknown-none) и передаст путь к готовому файлу в build.rs.
-# Для этого нужен nightly и флаг bindeps (см. .cargo/config.toml).
 kernel = { path = "kernel", artifact = "bin", target = "x86_64-unknown-none" }
 bootloader = "0.11"
 
-# Ядро не умеет «разматывать» стек при панике, поэтому при панике
-# программа просто останавливается (abort).
 [profile.dev]
 panic = "abort"
 
