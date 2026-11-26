@@ -132,9 +132,10 @@ ferrite-os/
 ├── kernel/
 │   └── src/
 │       ├── main.rs         # точка входа, порядок инициализации
-│       ├── console/        # framebuffer, шрифт, текстовая консоль; serial
-│       ├── arch/           # GDT, TSS, IDT, PIC, порты ввода-вывода
-│       ├── interrupts/     # обработчики исключений и IRQ (таймер, клавиатура)
+│       ├── serial.rs       # драйвер COM1, serial_print!/serial_println!
+│       ├── console.rs      # текстовая консоль на framebuffer, print!/println!
+│       ├── gdt.rs          # GDT и TSS (отдельный стек для double fault)
+│       ├── interrupts.rs   # IDT, обработчики исключений и IRQ (таймер, клавиатура)
 │       ├── memory/         # аллокатор кадров, таблицы страниц, куча
 │       ├── keyboard.rs     # скан-коды → символы, буфер ввода
 │       ├── drivers/ata.rs  # ATA PIO: чтение/запись секторов

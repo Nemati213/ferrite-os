@@ -1,10 +1,13 @@
 #![no_std]
 #![no_main]
+#![feature(abi_x86_interrupt)]
 
 #[macro_use]
 mod serial;
 #[macro_use]
 mod console;
+mod gdt;
+mod interrupts;
 
 use bootloader_api::{BootInfo, entry_point};
 use core::panic::PanicInfo;
@@ -20,6 +23,11 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     }
 
     println!("Ferrite OS");
+
+    gdt::init();
+    interrupts::init();
+    println!("[ok] GDT, TSS, IDT");
+
     println!("kernel started");
 
     hlt_loop();
@@ -32,7 +40,7 @@ fn panic(info: &PanicInfo) -> ! {
     hlt_loop();
 }
 
-fn hlt_loop() -> ! {
+pub fn hlt_loop() -> ! {
     loop {
         x86_64::instructions::hlt();
     }
