@@ -8,6 +8,8 @@ mod serial;
 mod console;
 mod gdt;
 mod interrupts;
+mod keyboard;
+mod timer;
 
 use bootloader_api::{BootInfo, entry_point};
 use core::panic::PanicInfo;
@@ -28,9 +30,19 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     interrupts::init();
     println!("[ok] GDT, TSS, IDT");
 
-    println!("kernel started");
+    interrupts::init_hardware();
+    timer::init();
+    interrupts::enable();
+    println!("[ok] PIC, timer {} Hz, keyboard", timer::TICKS_PER_SECOND);
 
-    hlt_loop();
+    print!("> ");
+    loop {
+        let c = keyboard::read_char();
+        print!("{}", c);
+        if c == '\n' {
+            print!("> ");
+        }
+    }
 }
 
 #[panic_handler]

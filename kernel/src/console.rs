@@ -4,6 +4,7 @@ use noto_sans_mono_bitmap::{
     FontWeight, RasterHeight, RasterizedChar, get_raster, get_raster_width,
 };
 use spin::Mutex;
+use x86_64::instructions::interrupts;
 
 const FONT_WEIGHT: FontWeight = FontWeight::Regular;
 const FONT_HEIGHT: RasterHeight = RasterHeight::Size16;
@@ -61,6 +62,7 @@ impl Console {
         match c {
             '\n' => self.new_line(),
             '\r' => self.column = 0,
+            '\x08' => self.backspace(),
             _ => {
                 if self.column >= self.columns {
                     self.new_line();
@@ -71,6 +73,16 @@ impl Console {
                 self.column += 1;
             }
         }
+    }
+
+    fn backspace(&mut self) {
+        if self.column == 0 {
+            return;
+        }
+        self.column -= 1;
+        let x = BORDER + self.column * CHAR_WIDTH;
+        let y = BORDER + self.row * LINE_HEIGHT;
+        self.draw_char(' ', x, y);
     }
 
     fn new_line(&mut self) {
@@ -149,9 +161,11 @@ pub fn init(framebuffer: FrameBuffer) {
 #[doc(hidden)]
 pub fn _print(args: fmt::Arguments) {
     use core::fmt::Write;
-    if let Some(console) = CONSOLE.lock().as_mut() {
-        let _ = console.write_fmt(args);
-    }
+    interrupts::without_interrupts(|| {
+        if let Some(console) = CONSOLE.lock().as_mut() {
+            let _ = console.write_fmt(args);
+        }
+    });
     crate::serial::_print(args);
 }
 

@@ -1,5 +1,6 @@
 use core::fmt;
 use spin::Mutex;
+use x86_64::instructions::interrupts;
 use x86_64::instructions::port::Port;
 
 const COM1: u16 = 0x3F8;
@@ -69,7 +70,9 @@ pub fn init() {
 #[doc(hidden)]
 pub fn _print(args: fmt::Arguments) {
     use core::fmt::Write;
-    let _ = COM1_PORT.lock().write_fmt(args);
+    interrupts::without_interrupts(|| {
+        let _ = COM1_PORT.lock().write_fmt(args);
+    });
 }
 
 macro_rules! serial_print {
