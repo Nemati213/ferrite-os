@@ -3,7 +3,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use x86_64::PhysAddr;
 use x86_64::structures::paging::{FrameAllocator, PhysFrame, Size4KiB};
 
-const FRAME_SIZE: u64 = 4096;
+pub const FRAME_SIZE: u64 = 4096;
 
 static TOTAL_FRAMES: AtomicU64 = AtomicU64::new(0);
 static ALLOCATED_FRAMES: AtomicU64 = AtomicU64::new(0);

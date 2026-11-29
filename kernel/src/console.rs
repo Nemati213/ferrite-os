@@ -77,7 +77,11 @@ impl Console {
 
     fn backspace(&mut self) {
         if self.column == 0 {
-            return;
+            if self.row == 0 {
+                return;
+            }
+            self.row -= 1;
+            self.column = self.columns;
         }
         self.column -= 1;
         let x = BORDER + self.column * CHAR_WIDTH;
@@ -156,6 +160,14 @@ fn scale(value: u8, intensity: u8) -> u8 {
 
 pub fn init(framebuffer: FrameBuffer) {
     *CONSOLE.lock() = Some(Console::new(framebuffer));
+}
+
+pub fn clear() {
+    interrupts::without_interrupts(|| {
+        if let Some(console) = CONSOLE.lock().as_mut() {
+            console.clear();
+        }
+    });
 }
 
 #[doc(hidden)]

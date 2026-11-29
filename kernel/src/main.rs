@@ -12,6 +12,8 @@ mod gdt;
 mod interrupts;
 mod keyboard;
 mod memory;
+mod power;
+mod shell;
 mod timer;
 
 use bootloader_api::config::{BootloaderConfig, Mapping};
@@ -80,14 +82,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     interrupts::enable();
     println!("[ok] PIC, timer {} Hz, keyboard", timer::TICKS_PER_SECOND);
 
-    print!("> ");
-    loop {
-        let c = keyboard::read_char();
-        print!("{}", c);
-        if c == '\n' {
-            print!("> ");
-        }
-    }
+    shell::run();
 }
 
 #[panic_handler]
