@@ -8,6 +8,7 @@ extern crate alloc;
 mod serial;
 #[macro_use]
 mod console;
+mod ata;
 mod gdt;
 mod interrupts;
 mod keyboard;
@@ -81,6 +82,16 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     timer::init();
     interrupts::enable();
     println!("[ok] PIC, timer {} Hz, keyboard", timer::TICKS_PER_SECOND);
+
+    match ata::init() {
+        Ok(info) => println!(
+            "[ok] disk: {}, {} sectors, {} KiB",
+            info.model,
+            info.sectors,
+            info.sectors as usize * ata::SECTOR_SIZE / 1024
+        ),
+        Err(error) => println!("[fail] disk: {}", error),
+    }
 
     shell::run();
 }
