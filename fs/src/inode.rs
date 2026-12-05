@@ -104,24 +104,10 @@ pub fn write_inode<D: BlockDevice>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{MAGIC, MemDisk, VERSION};
+    use crate::MemDisk;
 
     fn sample_superblock() -> Superblock {
-        Superblock {
-            magic: MAGIC,
-            version: VERSION,
-            block_size: BLOCK_SIZE as u32,
-            total_blocks: 64,
-            inode_count: 16,
-            inode_bitmap_start: 1,
-            inode_bitmap_blocks: 1,
-            block_bitmap_start: 2,
-            block_bitmap_blocks: 1,
-            inode_table_start: 3,
-            inode_table_blocks: 2,
-            data_start: 5,
-            root_inode: 0,
-        }
+        Superblock::new(512).unwrap()
     }
 
     fn sample_file() -> Inode {
