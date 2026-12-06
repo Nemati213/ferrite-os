@@ -72,6 +72,18 @@ impl DirEntry {
             name: String::from(name),
         })
     }
+
+    pub fn read_slot(block: &[u8; BLOCK_SIZE], slot: usize) -> Result<DirEntry, FsError> {
+        let start = slot * DIR_ENTRY_SIZE;
+        let mut raw = [0; DIR_ENTRY_SIZE];
+        raw.copy_from_slice(&block[start..start + DIR_ENTRY_SIZE]);
+        DirEntry::from_bytes(&raw)
+    }
+
+    pub fn write_slot(&self, block: &mut [u8; BLOCK_SIZE], slot: usize) {
+        let start = slot * DIR_ENTRY_SIZE;
+        block[start..start + DIR_ENTRY_SIZE].copy_from_slice(&self.to_bytes());
+    }
 }
 
 #[cfg(test)]
@@ -130,6 +142,23 @@ mod tests {
         assert!(entry.is_free());
         assert_eq!(entry, DirEntry::free());
         assert_eq!(DirEntry::free().to_bytes(), [0; DIR_ENTRY_SIZE]);
+    }
+
+    #[test]
+    fn slots_in_block() {
+        let mut block = [0; BLOCK_SIZE];
+        DirEntry::new(3, "a").unwrap().write_slot(&mut block, 0);
+        DirEntry::new(4, "b").unwrap().write_slot(&mut block, 15);
+        assert_eq!(block[DIR_ENTRY_SIZE * 15], 4);
+        assert_eq!(
+            DirEntry::read_slot(&block, 0),
+            Ok(DirEntry::new(3, "a").unwrap())
+        );
+        assert_eq!(
+            DirEntry::read_slot(&block, 15),
+            Ok(DirEntry::new(4, "b").unwrap())
+        );
+        assert_eq!(DirEntry::read_slot(&block, 1), Ok(DirEntry::free()));
     }
 
     #[test]

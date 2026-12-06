@@ -19,11 +19,9 @@ pub fn format<D: BlockDevice>(dev: &mut D) -> Result<Superblock, FsError> {
     sb.inode_bitmap().mark_used(dev, sb.root_inode)?;
     let root_block = block_bitmap.allocate(dev)?;
 
-    let dot = DirEntry::new(sb.root_inode, ".")?;
-    let dot_dot = DirEntry::new(sb.root_inode, "..")?;
     let mut buffer = [0; BLOCK_SIZE];
-    buffer[0..DIR_ENTRY_SIZE].copy_from_slice(&dot.to_bytes());
-    buffer[DIR_ENTRY_SIZE..2 * DIR_ENTRY_SIZE].copy_from_slice(&dot_dot.to_bytes());
+    DirEntry::new(sb.root_inode, ".")?.write_slot(&mut buffer, 0);
+    DirEntry::new(sb.root_inode, "..")?.write_slot(&mut buffer, 1);
     dev.write_block(root_block, &buffer)?;
 
     let mut root = Inode::empty();
@@ -43,10 +41,7 @@ mod tests {
     use crate::{MAGIC, MemDisk, read_inode};
 
     fn entry_at(block: &[u8; BLOCK_SIZE], slot: usize) -> DirEntry {
-        let start = slot * DIR_ENTRY_SIZE;
-        let mut raw = [0; DIR_ENTRY_SIZE];
-        raw.copy_from_slice(&block[start..start + DIR_ENTRY_SIZE]);
-        DirEntry::from_bytes(&raw).unwrap()
+        DirEntry::read_slot(block, slot).unwrap()
     }
 
     #[test]
