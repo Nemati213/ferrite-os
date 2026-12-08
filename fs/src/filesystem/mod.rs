@@ -3,6 +3,7 @@ use crate::{BLOCK_SIZE, BlockDevice, DIRECT_BLOCKS, FsError, Inode, InodeKind, M
 
 mod directory;
 mod file;
+mod path;
 #[cfg(test)]
 mod testing;
 
