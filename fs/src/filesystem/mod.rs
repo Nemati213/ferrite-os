@@ -3,9 +3,18 @@ use crate::{BLOCK_SIZE, BlockDevice, DIRECT_BLOCKS, FsError, Inode, InodeKind, M
 
 mod directory;
 mod file;
+mod ops;
 mod path;
 #[cfg(test)]
 mod testing;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stat {
+    pub inode: u32,
+    pub kind: InodeKind,
+    pub size: u32,
+    pub block_count: u32,
+}
 
 pub struct FileSystem<D: BlockDevice> {
     dev: D,
@@ -327,5 +336,60 @@ mod tests {
         assert_eq!(fs.allocate_block(), Err(FsError::Corrupted));
         let mut fs = remount(fs);
         assert_eq!(fs.read_dir(ROOT_INODE), Ok(root_entries()));
+    }
+
+    fn exercise(mut fs: FileSystem<MemDisk>) {
+        for number in 0..17 {
+            let _ = fs.read_inode(number);
+            let _ = fs.stat(number);
+            let _ = fs.read_file(number);
+            let _ = fs.read_dir(number);
+        }
+        let paths = ["/", "/a", "/a/b", "/a/f", "/g", "/a/b/..", "x"];
+        for path in paths {
+            let _ = fs.resolve(ROOT_INODE, path);
+            let _ = fs.resolve_parent(ROOT_INODE, path);
+        }
+        let _ = fs.write_file(4, &[2; 1000]);
+        let _ = fs.append_file(3, b"more");
+        let _ = fs.create_file(ROOT_INODE, "/a/new");
+        let _ = fs.mkdir(ROOT_INODE, "/a/b/d");
+        let _ = fs.rename(ROOT_INODE, "/g", "/a/b/g");
+        let _ = fs.rename(ROOT_INODE, "/a/b", "/b");
+        let _ = fs.remove_file(ROOT_INODE, "/a/f");
+        let _ = fs.remove_dir(ROOT_INODE, "/b");
+        let _ = fs.remove_dir(ROOT_INODE, "/a");
+    }
+
+    #[test]
+    fn damaged_disk_never_panics() {
+        let mut disk = MemDisk::new(256);
+        format(&mut disk).unwrap();
+        let mut fs = FileSystem::mount(disk).unwrap();
+        fs.mkdir(ROOT_INODE, "/a").unwrap();
+        fs.mkdir(ROOT_INODE, "/a/b").unwrap();
+        fs.create_file(ROOT_INODE, "/a/f").unwrap();
+        let g = fs.create_file(ROOT_INODE, "/g").unwrap();
+        fs.write_file(g, &[1; 700]).unwrap();
+        let base = fs.unmount();
+
+        for block in 1..7 {
+            for offset in 0..BLOCK_SIZE {
+                for change in 0..3 {
+                    let mut disk = base.clone();
+                    let mut buffer = [0; BLOCK_SIZE];
+                    disk.read_block(block, &mut buffer).unwrap();
+                    match change {
+                        0 => buffer[offset] ^= 0x01,
+                        1 => buffer[offset] ^= 0xFF,
+                        _ => buffer[offset] = 0,
+                    }
+                    disk.write_block(block, &buffer).unwrap();
+                    if let Ok(fs) = FileSystem::mount(disk) {
+                        exercise(fs);
+                    }
+                }
+            }
+        }
     }
 }

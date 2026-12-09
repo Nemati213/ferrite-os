@@ -11,6 +11,7 @@ pub trait BlockDevice {
     fn write_block(&mut self, index: u32, buffer: &[u8; BLOCK_SIZE]) -> Result<(), FsError>;
 }
 
+#[derive(Clone)]
 pub struct MemDisk {
     blocks: Vec<[u8; BLOCK_SIZE]>,
 }
