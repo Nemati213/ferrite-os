@@ -1,22 +1,44 @@
 mod commands;
 
+use crate::disk::AtaDisk;
 use crate::keyboard;
 use alloc::string::String;
+use fs::{FileSystem, ROOT_INODE};
 
-const PROMPT: &str = "ferrite> ";
 const MAX_LINE_LENGTH: usize = 256;
 
-pub fn run() -> ! {
+pub struct Shell {
+    fs: Option<FileSystem<AtaDisk>>,
+    cwd: u32,
+}
+
+pub fn run(fs: Option<FileSystem<AtaDisk>>) -> ! {
+    let mut shell = Shell {
+        fs,
+        cwd: ROOT_INODE,
+    };
     loop {
-        print!("{}", PROMPT);
+        shell.print_prompt();
         let line = read_line();
         let (command, args) = split_word(&line);
         if command.is_empty() {
             continue;
         }
         match commands::find(command) {
-            Some(found) => (found.run)(args),
+            Some(found) => (found.run)(&mut shell, args),
             None => println!("unknown command: {}, type help for the list", command),
+        }
+    }
+}
+
+impl Shell {
+    fn print_prompt(&mut self) {
+        match &mut self.fs {
+            Some(fs) => match fs.path_of(self.cwd) {
+                Ok(path) => print!("ferrite:{}> ", path),
+                Err(_) => print!("ferrite:?> "),
+            },
+            None => print!("ferrite> "),
         }
     }
 }

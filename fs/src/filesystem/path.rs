@@ -1,3 +1,6 @@
+use alloc::string::String;
+use alloc::vec::Vec;
+
 use super::FileSystem;
 use crate::{BlockDevice, FsError};
 
@@ -40,6 +43,41 @@ impl<D: BlockDevice> FileSystem<D> {
         self.read_dir_inode(parent)?;
         Ok((parent, name))
     }
+
+    pub fn path_of(&mut self, dir: u32) -> Result<String, FsError> {
+        let mut names = Vec::new();
+        let mut current = dir;
+        for _ in 0..self.sb.inode_count {
+            if current == self.sb.root_inode {
+                return Ok(join_path(&names));
+            }
+            let parent = self.find_entry(current, "..")?;
+            names.push(self.name_in(parent, current)?);
+            current = parent;
+        }
+        Err(FsError::Corrupted)
+    }
+
+    fn name_in(&mut self, dir: u32, child: u32) -> Result<String, FsError> {
+        for entry in self.read_dir(dir)? {
+            if entry.inode() == child && entry.name() != "." && entry.name() != ".." {
+                return Ok(String::from(entry.name()));
+            }
+        }
+        Err(FsError::Corrupted)
+    }
+}
+
+fn join_path(names: &[String]) -> String {
+    if names.is_empty() {
+        return String::from("/");
+    }
+    let mut path = String::new();
+    for name in names.iter().rev() {
+        path.push('/');
+        path.push_str(name);
+    }
+    path
 }
 
 fn split_parent(path: &str) -> (&str, &str) {
@@ -129,5 +167,44 @@ mod tests {
         assert_eq!(fs.resolve_parent(a, "zzz/x"), Err(FsError::NotFound));
         assert_eq!(fs.resolve_parent(a, "f/x"), Err(FsError::NotADirectory));
         assert_eq!(fs.resolve_parent(f, "x"), Err(FsError::NotADirectory));
+    }
+
+    #[test]
+    fn path_of_directories() {
+        let Tree { mut fs, a, b, .. } = tree();
+        assert_eq!(fs.path_of(ROOT_INODE), Ok(String::from("/")));
+        assert_eq!(fs.path_of(a), Ok(String::from("/a")));
+        assert_eq!(fs.path_of(b), Ok(String::from("/a/b")));
+
+        let mut fs = remount(fs);
+        assert_eq!(fs.path_of(b), Ok(String::from("/a/b")));
+    }
+
+    #[test]
+    fn path_of_follows_rename() {
+        let Tree { mut fs, b, .. } = tree();
+        fs.rename(ROOT_INODE, "/a", "/docs").unwrap();
+        assert_eq!(fs.path_of(b), Ok(String::from("/docs/b")));
+        fs.rename(ROOT_INODE, "/docs/b", "/top").unwrap();
+        assert_eq!(fs.path_of(b), Ok(String::from("/top")));
+    }
+
+    #[test]
+    fn path_of_errors() {
+        let Tree {
+            mut fs, a, b, f, ..
+        } = tree();
+        assert_eq!(fs.path_of(f), Err(FsError::NotADirectory));
+
+        fs.remove_entry(a, "b").unwrap();
+        assert_eq!(fs.path_of(b), Err(FsError::Corrupted));
+    }
+
+    #[test]
+    fn path_of_stops_on_loop() {
+        let Tree { mut fs, a, b, .. } = tree();
+        fs.set_parent(a, b).unwrap();
+        fs.add_entry(b, "x", a).unwrap();
+        assert_eq!(fs.path_of(b), Err(FsError::Corrupted));
     }
 }

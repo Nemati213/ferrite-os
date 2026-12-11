@@ -138,7 +138,7 @@ impl<D: BlockDevice> FileSystem<D> {
         Err(FsError::Corrupted)
     }
 
-    fn set_parent(&mut self, number: u32, parent: u32) -> Result<(), FsError> {
+    pub(super) fn set_parent(&mut self, number: u32, parent: u32) -> Result<(), FsError> {
         let dir = self.read_dir_inode(number)?;
         if dir.block_count == 0 {
             return Err(FsError::Corrupted);

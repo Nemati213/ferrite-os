@@ -9,6 +9,7 @@ mod serial;
 #[macro_use]
 mod console;
 mod ata;
+mod disk;
 mod gdt;
 mod interrupts;
 mod keyboard;
@@ -93,7 +94,8 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
         Err(error) => println!("[fail] disk: {}", error),
     }
 
-    shell::run();
+    let file_system = disk::mount();
+    shell::run(file_system);
 }
 
 #[panic_handler]

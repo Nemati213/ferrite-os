@@ -1,13 +1,15 @@
-use super::split_word;
+use super::{Shell, split_word};
 use crate::ata::{self, SECTOR_SIZE};
+use crate::disk::AtaDisk;
 use crate::memory::frames::FRAME_SIZE;
 use crate::{console, memory, power, timer};
+use fs::{FileSystem, FsError, InodeKind};
 
 pub struct Command {
     pub name: &'static str,
     pub usage: &'static str,
     pub description: &'static str,
-    pub run: fn(&str),
+    pub run: fn(&mut Shell, &str),
 }
 
 static COMMANDS: &[Command] = &[
@@ -48,10 +50,16 @@ static COMMANDS: &[Command] = &[
         run: disk,
     },
     Command {
-        name: "disktest",
-        usage: "disktest write|read N",
-        description: "write or check a test pattern in sector N",
-        run: disktest,
+        name: "pwd",
+        usage: "pwd",
+        description: "print the current directory",
+        run: pwd,
+    },
+    Command {
+        name: "cd",
+        usage: "cd [path]",
+        description: "change the current directory",
+        run: cd,
     },
     Command {
         name: "reboot",
@@ -71,22 +79,22 @@ pub fn find(name: &str) -> Option<&'static Command> {
     COMMANDS.iter().find(|command| command.name == name)
 }
 
-fn help(_args: &str) {
+fn help(_shell: &mut Shell, _args: &str) {
     println!("Commands:");
     for command in COMMANDS {
         println!("  {:<22} {}", command.usage, command.description);
     }
 }
 
-fn echo(args: &str) {
+fn echo(_shell: &mut Shell, args: &str) {
     println!("{}", args);
 }
 
-fn clear(_args: &str) {
+fn clear(_shell: &mut Shell, _args: &str) {
     console::clear();
 }
 
-fn uptime(_args: &str) {
+fn uptime(_shell: &mut Shell, _args: &str) {
     let ticks = timer::ticks();
     let seconds = ticks / timer::TICKS_PER_SECOND;
     let hours = seconds / 3600;
@@ -100,7 +108,7 @@ fn uptime(_args: &str) {
     );
 }
 
-fn mem(_args: &str) {
+fn mem(_shell: &mut Shell, _args: &str) {
     let stats = memory::stats();
     println!(
         "heap:   {} KiB total, {} bytes used, {} bytes free",
@@ -117,7 +125,7 @@ fn mem(_args: &str) {
     );
 }
 
-fn disk(_args: &str) {
+fn disk(_shell: &mut Shell, _args: &str) {
     match ata::info() {
         Some(info) => {
             println!("model:   {}", info.model);
@@ -131,63 +139,61 @@ fn disk(_args: &str) {
     }
 }
 
-fn disktest(args: &str) {
-    let (action, number) = split_word(args);
-    let lba = match number.trim().parse::<u32>() {
-        Ok(lba) => lba,
-        Err(_) => {
-            println!("usage: disktest write|read N");
+fn mounted(shell: &mut Shell) -> Option<&mut FileSystem<AtaDisk>> {
+    if shell.fs.is_none() {
+        println!("file system is not mounted, run format to create it");
+    }
+    shell.fs.as_mut()
+}
+
+fn pwd(shell: &mut Shell, _args: &str) {
+    let cwd = shell.cwd;
+    let fs = match mounted(shell) {
+        Some(fs) => fs,
+        None => return,
+    };
+    match fs.path_of(cwd) {
+        Ok(path) => println!("{}", path),
+        Err(error) => println!("pwd: {}", error),
+    }
+}
+
+fn cd(shell: &mut Shell, args: &str) {
+    let (path, rest) = split_word(args);
+    if !rest.trim().is_empty() {
+        println!("usage: cd [path]");
+        return;
+    }
+    let path = if path.is_empty() { "/" } else { path };
+    let cwd = shell.cwd;
+    let fs = match mounted(shell) {
+        Some(fs) => fs,
+        None => return,
+    };
+    let number = match fs.resolve(cwd, path) {
+        Ok(number) => number,
+        Err(error) => {
+            report("cd", path, error);
             return;
         }
     };
-    match action {
-        "write" => disktest_write(lba),
-        "read" => disktest_read(lba),
-        _ => println!("usage: disktest write|read N"),
+    match fs.stat(number) {
+        Ok(stat) if stat.kind == InodeKind::Dir => shell.cwd = number,
+        Ok(_) => report("cd", path, FsError::NotADirectory),
+        Err(error) => report("cd", path, error),
     }
 }
 
-fn test_pattern(lba: u32, index: usize) -> u8 {
-    ((lba as usize + index) % 256) as u8
+fn report(command: &str, path: &str, error: FsError) {
+    println!("{}: {}: {}", command, path, error);
 }
 
-fn disktest_write(lba: u32) {
-    let mut buffer = [0u8; SECTOR_SIZE];
-    for (index, byte) in buffer.iter_mut().enumerate() {
-        *byte = test_pattern(lba, index);
-    }
-    match ata::write_sector(lba, &buffer) {
-        Ok(()) => println!("pattern written to sector {}", lba),
-        Err(error) => println!("write failed: {}", error),
-    }
-}
-
-fn disktest_read(lba: u32) {
-    let mut buffer = [0u8; SECTOR_SIZE];
-    if let Err(error) = ata::read_sector(lba, &mut buffer) {
-        println!("read failed: {}", error);
-        return;
-    }
-    print!("first bytes:");
-    for byte in &buffer[..16] {
-        print!(" {:02x}", byte);
-    }
-    println!();
-    for (index, byte) in buffer.iter().enumerate() {
-        if *byte != test_pattern(lba, index) {
-            println!("pattern mismatch at byte {}", index);
-            return;
-        }
-    }
-    println!("pattern ok in sector {}", lba);
-}
-
-fn reboot(_args: &str) {
+fn reboot(_shell: &mut Shell, _args: &str) {
     println!("Rebooting...");
     power::reboot();
 }
 
-fn halt(_args: &str) {
+fn halt(_shell: &mut Shell, _args: &str) {
     println!("System halted, you can close the window");
     power::halt();
 }

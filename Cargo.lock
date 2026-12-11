@@ -231,6 +231,7 @@ name = "kernel"
 version = "0.1.0"
 dependencies = [
  "bootloader_api",
+ "fs",
  "linked_list_allocator",
  "noto-sans-mono-bitmap",
  "pic8259",

@@ -344,6 +344,7 @@ mod tests {
             let _ = fs.stat(number);
             let _ = fs.read_file(number);
             let _ = fs.read_dir(number);
+            let _ = fs.path_of(number);
         }
         let paths = ["/", "/a", "/a/b", "/a/f", "/g", "/a/b/..", "x"];
         for path in paths {
