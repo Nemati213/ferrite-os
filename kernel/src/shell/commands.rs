@@ -3,7 +3,8 @@ use crate::ata::{self, SECTOR_SIZE};
 use crate::disk::AtaDisk;
 use crate::memory::frames::FRAME_SIZE;
 use crate::{console, memory, power, timer};
-use fs::{FileSystem, FsError, InodeKind};
+use alloc::string::String;
+use fs::{FileSystem, FsError, InodeKind, Stat};
 
 pub struct Command {
     pub name: &'static str,
@@ -60,6 +61,60 @@ static COMMANDS: &[Command] = &[
         usage: "cd [path]",
         description: "change the current directory",
         run: cd,
+    },
+    Command {
+        name: "ls",
+        usage: "ls [path]",
+        description: "list a directory",
+        run: ls,
+    },
+    Command {
+        name: "mkdir",
+        usage: "mkdir <path>",
+        description: "create a directory",
+        run: mkdir,
+    },
+    Command {
+        name: "touch",
+        usage: "touch <path>",
+        description: "create an empty file",
+        run: touch,
+    },
+    Command {
+        name: "cat",
+        usage: "cat <path>",
+        description: "print a file",
+        run: cat,
+    },
+    Command {
+        name: "write",
+        usage: "write <path> <text>",
+        description: "replace file contents with text",
+        run: write,
+    },
+    Command {
+        name: "append",
+        usage: "append <path> <text>",
+        description: "add text to the end of a file",
+        run: append,
+    },
+    Command {
+        name: "rm",
+        usage: "rm <path>",
+        description: "remove a file",
+        run: rm,
+    },
+    Command {
+        name: "rmdir",
+        usage: "rmdir <path>",
+        description: "remove an empty directory",
+        run: rmdir,
+    },
+    Command {
+        name: "mv",
+        usage: "mv <from> <to>",
+        description: "rename or move a file or directory",
+        run: mv,
     },
     Command {
         name: "reboot",
@@ -186,6 +241,250 @@ fn cd(shell: &mut Shell, args: &str) {
 
 fn report(command: &str, path: &str, error: FsError) {
     println!("{}: {}: {}", command, path, error);
+}
+
+fn one_path<'a>(args: &'a str, usage: &str) -> Option<&'a str> {
+    let (path, rest) = split_word(args);
+    if path.is_empty() || !rest.trim().is_empty() {
+        println!("usage: {}", usage);
+        return None;
+    }
+    Some(path)
+}
+
+fn path_and_text<'a>(args: &'a str, usage: &str) -> Option<(&'a str, &'a str)> {
+    let (path, text) = split_word(args);
+    if path.is_empty() || text.is_empty() {
+        println!("usage: {}", usage);
+        return None;
+    }
+    Some((path, text))
+}
+
+fn ls(shell: &mut Shell, args: &str) {
+    let (path, rest) = split_word(args);
+    if !rest.trim().is_empty() {
+        println!("usage: ls [path]");
+        return;
+    }
+    let path = if path.is_empty() { "." } else { path };
+    let cwd = shell.cwd;
+    let fs = match mounted(shell) {
+        Some(fs) => fs,
+        None => return,
+    };
+    let number = match fs.resolve(cwd, path) {
+        Ok(number) => number,
+        Err(error) => {
+            report("ls", path, error);
+            return;
+        }
+    };
+    let stat = match fs.stat(number) {
+        Ok(stat) => stat,
+        Err(error) => {
+            report("ls", path, error);
+            return;
+        }
+    };
+    if stat.kind != InodeKind::Dir {
+        print_entry(path, &stat);
+        return;
+    }
+    let entries = match fs.read_dir(number) {
+        Ok(entries) => entries,
+        Err(error) => {
+            report("ls", path, error);
+            return;
+        }
+    };
+    for entry in entries {
+        if entry.name() == "." || entry.name() == ".." {
+            continue;
+        }
+        match fs.stat(entry.inode()) {
+            Ok(stat) => print_entry(entry.name(), &stat),
+            Err(error) => report("ls", entry.name(), error),
+        }
+    }
+}
+
+fn print_entry(name: &str, stat: &Stat) {
+    let kind = match stat.kind {
+        InodeKind::Dir => "dir",
+        InodeKind::File => "file",
+        InodeKind::Free => "?",
+    };
+    println!("{:<4} {:>6}  {}", kind, stat.size, name);
+}
+
+fn mkdir(shell: &mut Shell, args: &str) {
+    let path = match one_path(args, "mkdir <path>") {
+        Some(path) => path,
+        None => return,
+    };
+    let cwd = shell.cwd;
+    let fs = match mounted(shell) {
+        Some(fs) => fs,
+        None => return,
+    };
+    if let Err(error) = fs.mkdir(cwd, path) {
+        report("mkdir", path, error);
+    }
+}
+
+fn touch(shell: &mut Shell, args: &str) {
+    let path = match one_path(args, "touch <path>") {
+        Some(path) => path,
+        None => return,
+    };
+    let cwd = shell.cwd;
+    let fs = match mounted(shell) {
+        Some(fs) => fs,
+        None => return,
+    };
+    match fs.create_file(cwd, path) {
+        Ok(_) => {}
+        Err(FsError::AlreadyExists) => {}
+        Err(error) => report("touch", path, error),
+    }
+}
+
+fn cat(shell: &mut Shell, args: &str) {
+    let path = match one_path(args, "cat <path>") {
+        Some(path) => path,
+        None => return,
+    };
+    let cwd = shell.cwd;
+    let fs = match mounted(shell) {
+        Some(fs) => fs,
+        None => return,
+    };
+    let number = match fs.resolve(cwd, path) {
+        Ok(number) => number,
+        Err(error) => {
+            report("cat", path, error);
+            return;
+        }
+    };
+    let data = match fs.read_file(number) {
+        Ok(data) => data,
+        Err(error) => {
+            report("cat", path, error);
+            return;
+        }
+    };
+    let text = String::from_utf8_lossy(&data);
+    print!("{}", text);
+    if !text.is_empty() && !text.ends_with('\n') {
+        println!();
+    }
+}
+
+fn write(shell: &mut Shell, args: &str) {
+    let (path, text) = match path_and_text(args, "write <path> <text>") {
+        Some(pair) => pair,
+        None => return,
+    };
+    let cwd = shell.cwd;
+    let fs = match mounted(shell) {
+        Some(fs) => fs,
+        None => return,
+    };
+    let number = match fs.resolve(cwd, path) {
+        Ok(number) => number,
+        Err(FsError::NotFound) => match fs.create_file(cwd, path) {
+            Ok(number) => number,
+            Err(error) => {
+                report("write", path, error);
+                return;
+            }
+        },
+        Err(error) => {
+            report("write", path, error);
+            return;
+        }
+    };
+    let mut data = String::from(text);
+    data.push('\n');
+    if let Err(error) = fs.write_file(number, data.as_bytes()) {
+        report("write", path, error);
+    }
+}
+
+fn append(shell: &mut Shell, args: &str) {
+    let (path, text) = match path_and_text(args, "append <path> <text>") {
+        Some(pair) => pair,
+        None => return,
+    };
+    let cwd = shell.cwd;
+    let fs = match mounted(shell) {
+        Some(fs) => fs,
+        None => return,
+    };
+    let number = match fs.resolve(cwd, path) {
+        Ok(number) => number,
+        Err(error) => {
+            report("append", path, error);
+            return;
+        }
+    };
+    let mut data = String::from(text);
+    data.push('\n');
+    if let Err(error) = fs.append_file(number, data.as_bytes()) {
+        report("append", path, error);
+    }
+}
+
+fn rm(shell: &mut Shell, args: &str) {
+    let path = match one_path(args, "rm <path>") {
+        Some(path) => path,
+        None => return,
+    };
+    let cwd = shell.cwd;
+    let fs = match mounted(shell) {
+        Some(fs) => fs,
+        None => return,
+    };
+    if let Err(error) = fs.remove_file(cwd, path) {
+        report("rm", path, error);
+    }
+}
+
+fn rmdir(shell: &mut Shell, args: &str) {
+    let path = match one_path(args, "rmdir <path>") {
+        Some(path) => path,
+        None => return,
+    };
+    let cwd = shell.cwd;
+    let fs = match mounted(shell) {
+        Some(fs) => fs,
+        None => return,
+    };
+    if fs.resolve(cwd, path) == Ok(cwd) {
+        println!("rmdir: {}: cannot remove the current directory", path);
+        return;
+    }
+    if let Err(error) = fs.remove_dir(cwd, path) {
+        report("rmdir", path, error);
+    }
+}
+
+fn mv(shell: &mut Shell, args: &str) {
+    let (from, rest) = split_word(args);
+    let (to, extra) = split_word(rest);
+    if from.is_empty() || to.is_empty() || !extra.trim().is_empty() {
+        println!("usage: mv <from> <to>");
+        return;
+    }
+    let cwd = shell.cwd;
+    let fs = match mounted(shell) {
+        Some(fs) => fs,
+        None => return,
+    };
+    if let Err(error) = fs.rename(cwd, from, to) {
+        report("mv", from, error);
+    }
 }
 
 fn reboot(_shell: &mut Shell, _args: &str) {
