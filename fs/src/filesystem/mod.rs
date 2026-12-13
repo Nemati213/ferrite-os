@@ -16,6 +16,14 @@ pub struct Stat {
     pub block_count: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Usage {
+    pub total_blocks: u32,
+    pub used_blocks: u32,
+    pub total_inodes: u32,
+    pub used_inodes: u32,
+}
+
 pub struct FileSystem<D: BlockDevice> {
     dev: D,
     sb: Superblock,
@@ -51,6 +59,17 @@ impl<D: BlockDevice> FileSystem<D> {
 
     pub fn unmount(self) -> D {
         self.dev
+    }
+
+    pub fn usage(&mut self) -> Result<Usage, FsError> {
+        let used_blocks = self.sb.block_bitmap().count_used(&mut self.dev)?;
+        let used_inodes = self.sb.inode_bitmap().count_used(&mut self.dev)?;
+        Ok(Usage {
+            total_blocks: self.sb.total_blocks,
+            used_blocks,
+            total_inodes: self.sb.inode_count,
+            used_inodes,
+        })
     }
 
     pub fn read_inode(&mut self, number: u32) -> Result<Inode, FsError> {
@@ -157,6 +176,40 @@ mod tests {
         let mut sb = Superblock::from_bytes(&buffer);
         change(&mut sb);
         disk.write_block(0, &sb.to_bytes()).unwrap();
+    }
+
+    fn usage_of(fs: &mut FileSystem<MemDisk>) -> (u32, u32) {
+        let usage = fs.usage().unwrap();
+        (usage.used_blocks, usage.used_inodes)
+    }
+
+    #[test]
+    fn usage_after_format() {
+        let mut fs = mounted();
+        let expected = Usage {
+            total_blocks: 512,
+            used_blocks: 6,
+            total_inodes: 16,
+            used_inodes: 1,
+        };
+        assert_eq!(fs.usage(), Ok(expected));
+    }
+
+    #[test]
+    fn usage_follows_operations() {
+        let mut fs = mounted();
+        let dir = fs.mkdir(ROOT_INODE, "/docs").unwrap();
+        assert_eq!(usage_of(&mut fs), (7, 2));
+        let file = fs.create_file(dir, "notes").unwrap();
+        fs.write_file(file, &[1; 600]).unwrap();
+        assert_eq!(usage_of(&mut fs), (9, 3));
+
+        let mut fs = remount(fs);
+        assert_eq!(usage_of(&mut fs), (9, 3));
+
+        fs.remove_file(ROOT_INODE, "/docs/notes").unwrap();
+        fs.remove_dir(ROOT_INODE, "/docs").unwrap();
+        assert_eq!(usage_of(&mut fs), (6, 1));
     }
 
     #[test]
@@ -346,6 +399,7 @@ mod tests {
             let _ = fs.read_dir(number);
             let _ = fs.path_of(number);
         }
+        let _ = fs.usage();
         let paths = ["/", "/a", "/a/b", "/a/f", "/g", "/a/b/..", "x"];
         for path in paths {
             let _ = fs.resolve(ROOT_INODE, path);

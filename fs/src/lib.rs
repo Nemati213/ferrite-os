@@ -16,7 +16,7 @@ pub use bitmap::{BITS_PER_BLOCK, Bitmap};
 pub use device::{BLOCK_SIZE, BlockDevice, MemDisk};
 pub use dir::{DIR_ENTRY_SIZE, DirEntry, ENTRIES_PER_BLOCK, MAX_NAME_LEN};
 pub use error::FsError;
-pub use filesystem::{FileSystem, Stat};
+pub use filesystem::{FileSystem, Stat, Usage};
 pub use format::format;
 pub use inode::{
     DIRECT_BLOCKS, INODE_SIZE, INODES_PER_BLOCK, Inode, InodeKind, read_inode, write_inode,

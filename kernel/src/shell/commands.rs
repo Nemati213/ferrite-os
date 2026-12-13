@@ -1,10 +1,10 @@
-use super::{Shell, split_word};
+use super::{Shell, read_line, split_word};
 use crate::ata::{self, SECTOR_SIZE};
-use crate::disk::AtaDisk;
+use crate::disk::{AtaDisk, format_and_mount};
 use crate::memory::frames::FRAME_SIZE;
 use crate::{console, memory, power, timer};
 use alloc::string::String;
-use fs::{FileSystem, FsError, InodeKind, Stat};
+use fs::{BLOCK_SIZE, FileSystem, FsError, InodeKind, ROOT_INODE, Stat};
 
 pub struct Command {
     pub name: &'static str,
@@ -115,6 +115,24 @@ static COMMANDS: &[Command] = &[
         usage: "mv <from> <to>",
         description: "rename or move a file or directory",
         run: mv,
+    },
+    Command {
+        name: "stat",
+        usage: "stat <path>",
+        description: "show file type, size and inode",
+        run: stat,
+    },
+    Command {
+        name: "df",
+        usage: "df",
+        description: "show free disk space",
+        run: df,
+    },
+    Command {
+        name: "format",
+        usage: "format",
+        description: "erase the disk and create an empty file system",
+        run: format_disk,
     },
     Command {
         name: "reboot",
@@ -484,6 +502,97 @@ fn mv(shell: &mut Shell, args: &str) {
     };
     if let Err(error) = fs.rename(cwd, from, to) {
         report("mv", from, error);
+    }
+}
+
+fn stat(shell: &mut Shell, args: &str) {
+    let path = match one_path(args, "stat <path>") {
+        Some(path) => path,
+        None => return,
+    };
+    let cwd = shell.cwd;
+    let fs = match mounted(shell) {
+        Some(fs) => fs,
+        None => return,
+    };
+    let number = match fs.resolve(cwd, path) {
+        Ok(number) => number,
+        Err(error) => {
+            report("stat", path, error);
+            return;
+        }
+    };
+    let stat = match fs.stat(number) {
+        Ok(stat) => stat,
+        Err(error) => {
+            report("stat", path, error);
+            return;
+        }
+    };
+    let kind = match stat.kind {
+        InodeKind::Dir => "directory",
+        InodeKind::File => "file",
+        InodeKind::Free => "free",
+    };
+    println!("path:   {}", path);
+    println!("type:   {}", kind);
+    println!("inode:  {}", stat.inode);
+    println!("size:   {} bytes", stat.size);
+    println!("blocks: {} of {} bytes", stat.block_count, BLOCK_SIZE);
+}
+
+fn df(shell: &mut Shell, _args: &str) {
+    let fs = match mounted(shell) {
+        Some(fs) => fs,
+        None => return,
+    };
+    let usage = match fs.usage() {
+        Ok(usage) => usage,
+        Err(error) => {
+            println!("df: {}", error);
+            return;
+        }
+    };
+    let free_blocks = usage.total_blocks - usage.used_blocks;
+    println!(
+        "blocks: {} of {} used, {} free ({} KiB)",
+        usage.used_blocks,
+        usage.total_blocks,
+        free_blocks,
+        free_blocks as usize * BLOCK_SIZE / 1024
+    );
+    println!(
+        "inodes: {} of {} used, {} free",
+        usage.used_inodes,
+        usage.total_inodes,
+        usage.total_inodes - usage.used_inodes
+    );
+}
+
+fn format_disk(shell: &mut Shell, _args: &str) {
+    print!("all files will be erased, type yes to continue: ");
+    let answer = read_line();
+    if answer.trim() != "yes" {
+        println!("format cancelled");
+        return;
+    }
+    let disk = match shell.fs.take() {
+        Some(fs) => fs.unmount(),
+        None => match AtaDisk::open() {
+            Some(disk) => disk,
+            None => {
+                println!("format: disk not found");
+                return;
+            }
+        },
+    };
+    shell.cwd = ROOT_INODE;
+    match format_and_mount(disk) {
+        Ok(fs) => {
+            shell.fs = Some(fs);
+            println!("disk formatted");
+        }
+        Err(error) => println!("format: {}", error),
     }
 }
 

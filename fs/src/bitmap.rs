@@ -49,6 +49,25 @@ impl Bitmap {
         Ok(bit)
     }
 
+    pub fn count_used<D: BlockDevice>(&self, dev: &mut D) -> Result<u32, FsError> {
+        let mut used = 0;
+        let mut buffer = [0; BLOCK_SIZE];
+        for block_index in 0..self.block_count() {
+            dev.read_block(self.start + block_index, &mut buffer)?;
+            for bit_in_block in 0..BITS_PER_BLOCK {
+                let bit = block_index * BITS_PER_BLOCK + bit_in_block;
+                if bit >= self.bits {
+                    break;
+                }
+                let byte = buffer[(bit_in_block / 8) as usize];
+                if (byte & (1u8 << (bit_in_block % 8))) != 0 {
+                    used += 1;
+                }
+            }
+        }
+        Ok(used)
+    }
+
     fn change<D: BlockDevice>(&self, dev: &mut D, bit: u32, used: bool) -> Result<(), FsError> {
         let (block, byte, mask) = self.locate(bit)?;
         let mut buffer = [0; BLOCK_SIZE];
@@ -99,6 +118,27 @@ mod tests {
         assert_eq!(bitmap.locate(4095), Ok((1, 511, 0b1000_0000)));
         assert_eq!(bitmap.locate(4096), Ok((2, 0, 0b0000_0001)));
         assert_eq!(bitmap.locate(5000), Err(FsError::Corrupted));
+    }
+
+    #[test]
+    fn count_used_bits() {
+        let mut disk = MemDisk::new(4);
+        let bitmap = Bitmap::new(1, 5000);
+        assert_eq!(bitmap.count_used(&mut disk), Ok(0));
+        for bit in [0, 9, 4095, 4096, 4999] {
+            bitmap.mark_used(&mut disk, bit).unwrap();
+        }
+        assert_eq!(bitmap.count_used(&mut disk), Ok(5));
+        bitmap.free(&mut disk, 9).unwrap();
+        assert_eq!(bitmap.count_used(&mut disk), Ok(4));
+    }
+
+    #[test]
+    fn count_used_ignores_bits_past_the_end() {
+        let mut disk = MemDisk::new(4);
+        disk.write_block(1, &[0xFF; BLOCK_SIZE]).unwrap();
+        assert_eq!(Bitmap::new(1, 100).count_used(&mut disk), Ok(100));
+        assert_eq!(Bitmap::new(1, 4096).count_used(&mut disk), Ok(4096));
     }
 
     #[test]
