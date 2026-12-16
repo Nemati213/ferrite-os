@@ -128,7 +128,7 @@ impl<D: BlockDevice> FileSystem<D> {
         let mut current = target;
         for _ in 0..self.sb.inode_count {
             if current == dir {
-                return Err(FsError::InvalidName);
+                return Err(FsError::InvalidMove);
             }
             if current == self.sb.root_inode {
                 return Ok(());
@@ -429,8 +429,8 @@ mod tests {
             ("/g", "/a/f", FsError::AlreadyExists),
             ("/g", "/a", FsError::AlreadyExists),
             ("/g", "/g", FsError::AlreadyExists),
-            ("/a", "/a/x", FsError::InvalidName),
-            ("/a", "/a/b/x", FsError::InvalidName),
+            ("/a", "/a/x", FsError::InvalidMove),
+            ("/a", "/a/b/x", FsError::InvalidMove),
             ("/zzz", "/x", FsError::NotFound),
             ("/g", "/zzz/x", FsError::NotFound),
             ("/g", "/a/f/x", FsError::NotADirectory),
@@ -475,6 +475,57 @@ mod tests {
             Err(FsError::Corrupted)
         );
         assert!(fs.resolve(ROOT_INODE, "/c").is_ok());
+    }
+
+    #[test]
+    fn name_length_limit_in_operations() {
+        let Tree { mut fs, .. } = tree();
+        let longest = "n".repeat(27);
+        let too_long = "n".repeat(28);
+
+        let number = fs.create_file(ROOT_INODE, &longest).unwrap();
+        assert_eq!(fs.resolve(ROOT_INODE, &longest), Ok(number));
+        assert_eq!(
+            fs.create_file(ROOT_INODE, &too_long),
+            Err(FsError::NameTooLong)
+        );
+        assert_eq!(fs.mkdir(ROOT_INODE, &too_long), Err(FsError::NameTooLong));
+        assert_eq!(
+            fs.rename(ROOT_INODE, "/g", &too_long),
+            Err(FsError::NameTooLong)
+        );
+        assert!(fs.resolve(ROOT_INODE, "/g").is_ok());
+    }
+
+    #[test]
+    fn disk_full_of_largest_files() {
+        let mut fs = mounted();
+        let mut count = 0;
+        loop {
+            match fs.create_file(ROOT_INODE, &format!("f{}", count)) {
+                Ok(number) => fs.write_file(number, &[count as u8; 6144]).unwrap(),
+                Err(error) => {
+                    assert_eq!(error, FsError::NoSpace);
+                    break;
+                }
+            }
+            count += 1;
+        }
+        let usage = fs.usage().unwrap();
+        assert_eq!(count, 15);
+        assert_eq!(usage.used_inodes, usage.total_inodes);
+        assert!(usage.used_blocks < usage.total_blocks);
+
+        let mut fs = remount(fs);
+        for i in 0..count {
+            let number = fs.resolve(ROOT_INODE, &format!("f{}", i)).unwrap();
+            assert_eq!(fs.read_file(number), Ok(vec![i as u8; 6144]));
+        }
+
+        fs.remove_file(ROOT_INODE, "f3").unwrap();
+        let number = fs.create_file(ROOT_INODE, "again").unwrap();
+        fs.write_file(number, b"ok").unwrap();
+        assert_eq!(fs.read_file(number), Ok(b"ok".to_vec()));
     }
 
     #[test]

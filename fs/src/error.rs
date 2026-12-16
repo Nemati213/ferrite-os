@@ -12,6 +12,7 @@ pub enum FsError {
     DirectoryNotEmpty,
     NameTooLong,
     InvalidName,
+    InvalidMove,
     NoSpace,
     FileTooLarge,
 }
@@ -23,12 +24,13 @@ impl fmt::Display for FsError {
             FsError::NotFormatted => "disk is not formatted",
             FsError::Corrupted => "file system is corrupted",
             FsError::NotFound => "no such file or directory",
-            FsError::AlreadyExists => "file already exists",
+            FsError::AlreadyExists => "already exists",
             FsError::NotADirectory => "not a directory",
             FsError::IsADirectory => "is a directory",
             FsError::DirectoryNotEmpty => "directory not empty",
             FsError::NameTooLong => "name too long",
             FsError::InvalidName => "invalid name",
+            FsError::InvalidMove => "cannot move a directory into itself",
             FsError::NoSpace => "no space left on disk",
             FsError::FileTooLarge => "file too large",
         };
@@ -40,7 +42,7 @@ impl fmt::Display for FsError {
 mod tests {
     use super::*;
 
-    const ALL: [FsError; 12] = [
+    const ALL: [FsError; 13] = [
         FsError::Disk,
         FsError::NotFormatted,
         FsError::Corrupted,
@@ -51,6 +53,7 @@ mod tests {
         FsError::DirectoryNotEmpty,
         FsError::NameTooLong,
         FsError::InvalidName,
+        FsError::InvalidMove,
         FsError::NoSpace,
         FsError::FileTooLarge,
     ];

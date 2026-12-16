@@ -277,7 +277,7 @@ inode не меняются.
 
 1. Найти переносимую запись (`.` и `..` — `InvalidName`) и родителя для `to`.
 2. Если переносится каталог в другой каталог, подняться по `..` от нового родителя
-   до корня. Встретился сам переносимый каталог — `InvalidName` (перенос внутрь
+   до корня. Встретился сам переносимый каталог — `InvalidMove` (перенос внутрь
    себя). Подъём длиннее числа inode — `Corrupted` (цикл в `..`).
 3. Добавить новую запись (`AlreadyExists`, если имя занято, в том числе тем же
    файлом), затем удалить старую. Если добавить не удалось, ничего не меняется.
@@ -333,12 +333,13 @@ inode не меняются.
 | `NotFormatted` | disk is not formatted |
 | `Corrupted` | file system is corrupted |
 | `NotFound` | no such file or directory |
-| `AlreadyExists` | file already exists |
+| `AlreadyExists` | already exists |
 | `NotADirectory` | not a directory |
 | `IsADirectory` | is a directory |
 | `DirectoryNotEmpty` | directory not empty |
 | `NameTooLong` | name too long |
 | `InvalidName` | invalid name |
+| `InvalidMove` | cannot move a directory into itself |
 | `NoSpace` | no space left on disk |
 | `FileTooLarge` | file too large |
 
@@ -351,6 +352,9 @@ inode не меняются.
 - каталог — не больше 12 блоков, то есть 192 записи, включая `.` и `..`;
 - имя — до 27 байт UTF-8;
 - inode — `N / 32` (256 на 4 МиБ);
+- на файл и каталог приходится не больше 12 блоков, а один inode — на 32 блока, поэтому
+  inode заканчиваются раньше блоков: на диске 4 МиБ помещается до 255 файлов и
+  каталогов (кроме корня), всего около 1,5 МиБ данных;
 - нет прав доступа, владельцев, дат, жёстких и символических ссылок;
 - нет журнала: целостность при выключении посреди операции не гарантируется
   (кроме форматирования, см. выше).

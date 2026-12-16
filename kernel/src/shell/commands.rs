@@ -409,10 +409,14 @@ fn write(shell: &mut Shell, args: &str) {
         Some(fs) => fs,
         None => return,
     };
+    let mut created = false;
     let number = match fs.resolve(cwd, path) {
         Ok(number) => number,
         Err(FsError::NotFound) => match fs.create_file(cwd, path) {
-            Ok(number) => number,
+            Ok(number) => {
+                created = true;
+                number
+            }
             Err(error) => {
                 report("write", path, error);
                 return;
@@ -427,6 +431,9 @@ fn write(shell: &mut Shell, args: &str) {
     data.push('\n');
     if let Err(error) = fs.write_file(number, data.as_bytes()) {
         report("write", path, error);
+        if created && let Err(error) = fs.remove_file(cwd, path) {
+            report("write", path, error);
+        }
     }
 }
 
@@ -501,7 +508,7 @@ fn mv(shell: &mut Shell, args: &str) {
         None => return,
     };
     if let Err(error) = fs.rename(cwd, from, to) {
-        report("mv", from, error);
+        println!("mv: {} -> {}: {}", from, to, error);
     }
 }
 

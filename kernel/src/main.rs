@@ -53,7 +53,6 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
         None => panic!("Bootloader did not map physical memory"),
     };
     let mut page_table = unsafe { memory::init(physical_memory_offset) };
-    memory::print_level_4_usage(&page_table);
     println!(
         "[ok] paging: physical memory at {:#x}",
         physical_memory_offset.as_u64()
@@ -65,7 +64,6 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     if let Err(error) = memory::heap::init(&mut page_table, &mut frame_allocator) {
         panic!("Heap initialization failed: {:?}", error);
     }
-    memory::heap::check_allocations();
 
     let stats = memory::stats();
     println!(

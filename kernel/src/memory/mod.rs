@@ -92,16 +92,6 @@ pub fn check_translation(page_table: &OffsetPageTable) {
     }
 }
 
-pub fn print_level_4_usage(page_table: &OffsetPageTable) {
-    let mut used = 0;
-    for entry in page_table.level_4_table().iter() {
-        if !entry.is_unused() {
-            used += 1;
-        }
-    }
-    serial_println!("Level 4 page table: {} of 512 entries used", used);
-}
-
 pub fn print_memory_map(regions: &MemoryRegions) {
     let mut usable_bytes: u64 = 0;
 
