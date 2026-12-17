@@ -49,18 +49,18 @@ pub fn mount() -> Option<FileSystem<AtaDisk>> {
     let disk = match AtaDisk::open() {
         Some(disk) => disk,
         None => {
-            println!("[fail] fs: no disk, file commands are disabled");
+            print_error!("[fail] fs: no disk, file commands are disabled");
             return None;
         }
     };
     match FileSystem::mount(disk) {
         Ok(file_system) => {
-            println!("[ok] fs: mounted");
+            print_ok!("fs: mounted");
             return Some(file_system);
         }
         Err(FsError::NotFormatted) => {}
         Err(error) => {
-            println!("[fail] fs: {}, run format to erase the disk", error);
+            print_error!("[fail] fs: {}, run format to erase the disk", error);
             return None;
         }
     }
@@ -68,11 +68,11 @@ pub fn mount() -> Option<FileSystem<AtaDisk>> {
     let disk = AtaDisk::open()?;
     match format_and_mount(disk) {
         Ok(file_system) => {
-            println!("[ok] fs: empty disk, formatted");
+            print_ok!("fs: empty disk, formatted");
             Some(file_system)
         }
         Err(error) => {
-            println!("[fail] fs: formatting failed: {}", error);
+            print_error!("[fail] fs: formatting failed: {}", error);
             None
         }
     }

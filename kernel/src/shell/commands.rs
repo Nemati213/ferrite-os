@@ -168,17 +168,7 @@ fn clear(_shell: &mut Shell, _args: &str) {
 }
 
 fn uptime(_shell: &mut Shell, _args: &str) {
-    let ticks = timer::ticks();
-    let seconds = ticks / timer::TICKS_PER_SECOND;
-    let hours = seconds / 3600;
-    let minutes = seconds / 60 % 60;
-    println!(
-        "up {:02}:{:02}:{:02} ({} ticks)",
-        hours,
-        minutes,
-        seconds % 60,
-        ticks
-    );
+    println!("up {} ({} ticks)", timer::uptime_text(), timer::ticks());
 }
 
 fn mem(_shell: &mut Shell, _args: &str) {
@@ -208,13 +198,13 @@ fn disk(_shell: &mut Shell, _args: &str) {
                 info.sectors as usize * SECTOR_SIZE / 1024
             );
         }
-        None => println!("disk not found"),
+        None => print_error!("disk not found"),
     }
 }
 
 fn mounted(shell: &mut Shell) -> Option<&mut FileSystem<AtaDisk>> {
     if shell.fs.is_none() {
-        println!("file system is not mounted, run format to create it");
+        print_error!("file system is not mounted, run format to create it");
     }
     shell.fs.as_mut()
 }
@@ -227,7 +217,7 @@ fn pwd(shell: &mut Shell, _args: &str) {
     };
     match fs.path_of(cwd) {
         Ok(path) => println!("{}", path),
-        Err(error) => println!("pwd: {}", error),
+        Err(error) => print_error!("pwd: {}", error),
     }
 }
 
@@ -258,7 +248,7 @@ fn cd(shell: &mut Shell, args: &str) {
 }
 
 fn report(command: &str, path: &str, error: FsError) {
-    println!("{}: {}: {}", command, path, error);
+    print_error!("{}: {}: {}", command, path, error);
 }
 
 fn one_path<'a>(args: &'a str, usage: &str) -> Option<&'a str> {
@@ -333,7 +323,12 @@ fn print_entry(name: &str, stat: &Stat) {
         InodeKind::File => "file",
         InodeKind::Free => "?",
     };
-    println!("{:<4} {:>6}  {}", kind, stat.size, name);
+    let color = match stat.kind {
+        InodeKind::Dir => console::BLUE,
+        _ => console::WHITE,
+    };
+    print!("{:<4} {:>6}  ", kind, stat.size);
+    print_color!(color, "{}\n", name);
 }
 
 fn mkdir(shell: &mut Shell, args: &str) {
@@ -487,7 +482,7 @@ fn rmdir(shell: &mut Shell, args: &str) {
         None => return,
     };
     if fs.resolve(cwd, path) == Ok(cwd) {
-        println!("rmdir: {}: cannot remove the current directory", path);
+        print_error!("rmdir: {}: cannot remove the current directory", path);
         return;
     }
     if let Err(error) = fs.remove_dir(cwd, path) {
@@ -508,7 +503,7 @@ fn mv(shell: &mut Shell, args: &str) {
         None => return,
     };
     if let Err(error) = fs.rename(cwd, from, to) {
-        println!("mv: {} -> {}: {}", from, to, error);
+        print_error!("mv: {} -> {}: {}", from, to, error);
     }
 }
 
@@ -556,7 +551,7 @@ fn df(shell: &mut Shell, _args: &str) {
     let usage = match fs.usage() {
         Ok(usage) => usage,
         Err(error) => {
-            println!("df: {}", error);
+            print_error!("df: {}", error);
             return;
         }
     };
@@ -588,7 +583,7 @@ fn format_disk(shell: &mut Shell, _args: &str) {
         None => match AtaDisk::open() {
             Some(disk) => disk,
             None => {
-                println!("format: disk not found");
+                print_error!("format: disk not found");
                 return;
             }
         },
@@ -599,7 +594,7 @@ fn format_disk(shell: &mut Shell, _args: &str) {
             shell.fs = Some(fs);
             println!("disk formatted");
         }
-        Err(error) => println!("format: {}", error),
+        Err(error) => print_error!("format: {}", error),
     }
 }
 

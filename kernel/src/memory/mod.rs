@@ -86,9 +86,9 @@ pub fn check_translation(page_table: &OffsetPageTable) {
     }
 
     if all_match {
-        println!("[ok] address translation");
+        print_ok!("address translation");
     } else {
-        println!("[fail] address translation, see serial output");
+        print_error!("[fail] address translation, see serial output");
     }
 }
 
@@ -118,5 +118,5 @@ pub fn print_memory_map(regions: &MemoryRegions) {
         }
     }
 
-    println!("[ok] memory: {} MiB usable", usable_bytes / 1024 / 1024);
+    print_ok!("memory: {} MiB usable", usable_bytes / 1024 / 1024);
 }

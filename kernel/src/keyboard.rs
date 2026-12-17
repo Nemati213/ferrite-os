@@ -1,3 +1,4 @@
+use crate::status;
 use spin::Mutex;
 use x86_64::instructions::interrupts;
 
@@ -186,7 +187,10 @@ fn next_scancode() -> u8 {
                 interrupts::enable();
                 return scancode;
             }
-            None => interrupts::enable_and_hlt(),
+            None => {
+                interrupts::enable_and_hlt();
+                status::update();
+            }
         }
     }
 }

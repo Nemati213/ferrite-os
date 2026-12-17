@@ -73,21 +73,21 @@ extern "x86-interrupt" fn keyboard_handler(_stack_frame: InterruptStackFrame) {
 }
 
 extern "x86-interrupt" fn breakpoint_handler(stack_frame: InterruptStackFrame) {
-    println!("EXCEPTION: BREAKPOINT");
-    println!("{:#?}", stack_frame);
+    print_emergency!("EXCEPTION: BREAKPOINT");
+    print_emergency!("{:#?}", stack_frame);
 }
 
 extern "x86-interrupt" fn page_fault_handler(
     stack_frame: InterruptStackFrame,
     error_code: PageFaultErrorCode,
 ) {
-    println!("EXCEPTION: PAGE FAULT");
+    print_emergency!("EXCEPTION: PAGE FAULT");
     match Cr2::read() {
-        Ok(address) => println!("Accessed address: {:?}", address),
-        Err(_) => println!("Accessed address: {:#x} (invalid)", Cr2::read_raw()),
+        Ok(address) => print_emergency!("Accessed address: {:?}", address),
+        Err(_) => print_emergency!("Accessed address: {:#x} (invalid)", Cr2::read_raw()),
     }
-    println!("Error code: {:?}", error_code);
-    println!("{:#?}", stack_frame);
+    print_emergency!("Error code: {:?}", error_code);
+    print_emergency!("{:#?}", stack_frame);
     hlt_loop();
 }
 
@@ -95,9 +95,9 @@ extern "x86-interrupt" fn general_protection_fault_handler(
     stack_frame: InterruptStackFrame,
     error_code: u64,
 ) {
-    println!("EXCEPTION: GENERAL PROTECTION FAULT");
-    println!("Error code: {:#x}", error_code);
-    println!("{:#?}", stack_frame);
+    print_emergency!("EXCEPTION: GENERAL PROTECTION FAULT");
+    print_emergency!("Error code: {:#x}", error_code);
+    print_emergency!("{:#?}", stack_frame);
     hlt_loop();
 }
 
@@ -105,8 +105,8 @@ extern "x86-interrupt" fn double_fault_handler(
     stack_frame: InterruptStackFrame,
     error_code: u64,
 ) -> ! {
-    println!("EXCEPTION: DOUBLE FAULT");
-    println!("Error code: {:#x}", error_code);
-    println!("{:#?}", stack_frame);
+    print_emergency!("EXCEPTION: DOUBLE FAULT");
+    print_emergency!("Error code: {:#x}", error_code);
+    print_emergency!("{:#?}", stack_frame);
     hlt_loop();
 }

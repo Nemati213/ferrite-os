@@ -1,3 +1,5 @@
+use alloc::format;
+use alloc::string::String;
 use core::sync::atomic::{AtomicU64, Ordering};
 use x86_64::instructions::port::Port;
 
@@ -27,4 +29,11 @@ pub fn tick() {
 
 pub fn ticks() -> u64 {
     TICKS.load(Ordering::Relaxed)
+}
+
+pub fn uptime_text() -> String {
+    let seconds = ticks() / TICKS_PER_SECOND;
+    let hours = seconds / 3600;
+    let minutes = seconds / 60 % 60;
+    format!("{:02}:{:02}:{:02}", hours, minutes, seconds % 60)
 }

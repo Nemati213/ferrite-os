@@ -12,19 +12,29 @@ const CHAR_WIDTH: usize = get_raster_width(FONT_WEIGHT, FONT_HEIGHT);
 const LINE_HEIGHT: usize = FONT_HEIGHT.val() + 2;
 const BORDER: usize = 8;
 
-const FOREGROUND: Color = Color {
-    red: 0xD0,
-    green: 0xD0,
-    blue: 0xD0,
-};
+pub const STATUS_HEIGHT: usize = 24;
+pub const TEXT_TOP: usize = STATUS_HEIGHT + BORDER;
+pub const TEXT_LEFT: usize = BORDER;
+
+pub const BLACK: Color = Color::new(0x00, 0x00, 0x00);
+pub const WHITE: Color = Color::new(0xD0, 0xD0, 0xD0);
+pub const GREEN: Color = Color::new(0x5F, 0xD7, 0x5F);
+pub const RED: Color = Color::new(0xFF, 0x5F, 0x5F);
+pub const BLUE: Color = Color::new(0x5F, 0xAF, 0xFF);
 
 static CONSOLE: Mutex<Option<Console>> = Mutex::new(None);
 
 #[derive(Clone, Copy)]
-struct Color {
+pub struct Color {
     red: u8,
     green: u8,
     blue: u8,
+}
+
+impl Color {
+    pub const fn new(red: u8, green: u8, blue: u8) -> Color {
+        Color { red, green, blue }
+    }
 }
 
 struct Console {
@@ -34,26 +44,28 @@ struct Console {
     rows: usize,
     column: usize,
     row: usize,
+    color: Color,
 }
 
 impl Console {
     fn new(framebuffer: FrameBuffer) -> Console {
         let info = framebuffer.info();
         let buffer = framebuffer.into_buffer();
-        let mut console = Console {
+        buffer.fill(0);
+        Console {
             buffer,
             info,
             columns: (info.width - 2 * BORDER) / CHAR_WIDTH,
-            rows: (info.height - 2 * BORDER) / LINE_HEIGHT,
+            rows: (info.height - TEXT_TOP - BORDER) / LINE_HEIGHT,
             column: 0,
             row: 0,
-        };
-        console.clear();
-        console
+            color: WHITE,
+        }
     }
 
     fn clear(&mut self) {
-        self.buffer.fill(0);
+        let start = STATUS_HEIGHT * self.info.stride * self.info.bytes_per_pixel;
+        self.buffer[start..].fill(0);
         self.column = 0;
         self.row = 0;
     }
@@ -68,8 +80,8 @@ impl Console {
                     self.new_line();
                 }
                 let x = BORDER + self.column * CHAR_WIDTH;
-                let y = BORDER + self.row * LINE_HEIGHT;
-                self.draw_char(c, x, y);
+                let y = TEXT_TOP + self.row * LINE_HEIGHT;
+                self.draw_char(c, x, y, self.color, BLACK);
                 self.column += 1;
             }
         }
@@ -85,8 +97,8 @@ impl Console {
         }
         self.column -= 1;
         let x = BORDER + self.column * CHAR_WIDTH;
-        let y = BORDER + self.row * LINE_HEIGHT;
-        self.draw_char(' ', x, y);
+        let y = TEXT_TOP + self.row * LINE_HEIGHT;
+        self.draw_char(' ', x, y, self.color, BLACK);
     }
 
     fn new_line(&mut self) {
@@ -101,34 +113,34 @@ impl Console {
     fn scroll(&mut self) {
         let pixel_row_bytes = self.info.stride * self.info.bytes_per_pixel;
         let line_bytes = LINE_HEIGHT * pixel_row_bytes;
-        let start = BORDER * pixel_row_bytes;
+        let start = TEXT_TOP * pixel_row_bytes;
         let end = start + self.rows * line_bytes;
 
         self.buffer.copy_within(start + line_bytes..end, start);
         self.buffer[end - line_bytes..end].fill(0);
     }
 
-    fn draw_char(&mut self, c: char, x: usize, y: usize) {
+    fn draw_char(&mut self, c: char, x: usize, y: usize, color: Color, background: Color) {
         let raster = match glyph(c) {
             Some(raster) => raster,
             None => return,
         };
         for (dy, row) in raster.rows().enumerate() {
             for (dx, intensity) in row.iter().enumerate() {
-                self.write_pixel(x + dx, y + dy, FOREGROUND, *intensity);
+                let mixed = mix(background, color, *intensity);
+                self.write_pixel(x + dx, y + dy, mixed);
             }
         }
     }
 
-    fn write_pixel(&mut self, x: usize, y: usize, color: Color, intensity: u8) {
-        let red = scale(color.red, intensity);
-        let green = scale(color.green, intensity);
-        let blue = scale(color.blue, intensity);
-
+    fn write_pixel(&mut self, x: usize, y: usize, color: Color) {
+        if x >= self.info.width || y >= self.info.height {
+            return;
+        }
         let bytes = match self.info.pixel_format {
-            PixelFormat::Rgb => [red, green, blue],
-            PixelFormat::Bgr => [blue, green, red],
-            PixelFormat::U8 => [intensity, 0, 0],
+            PixelFormat::Rgb => [color.red, color.green, color.blue],
+            PixelFormat::Bgr => [color.blue, color.green, color.red],
+            PixelFormat::U8 => [color.green, 0, 0],
             _ => return,
         };
 
@@ -154,8 +166,18 @@ fn glyph(c: char) -> Option<RasterizedChar> {
     }
 }
 
-fn scale(value: u8, intensity: u8) -> u8 {
-    (value as u16 * intensity as u16 / 255) as u8
+fn mix(background: Color, color: Color, intensity: u8) -> Color {
+    Color {
+        red: mix_channel(background.red, color.red, intensity),
+        green: mix_channel(background.green, color.green, intensity),
+        blue: mix_channel(background.blue, color.blue, intensity),
+    }
+}
+
+fn mix_channel(background: u8, value: u8, intensity: u8) -> u8 {
+    let intensity = intensity as u16;
+    let sum = background as u16 * (255 - intensity) + value as u16 * intensity;
+    (sum / 255) as u8
 }
 
 pub fn init(framebuffer: FrameBuffer) {
@@ -170,24 +192,76 @@ pub fn clear() {
     });
 }
 
+pub fn size() -> Option<(usize, usize)> {
+    interrupts::without_interrupts(|| {
+        CONSOLE
+            .lock()
+            .as_ref()
+            .map(|console| (console.info.width, console.info.height))
+    })
+}
+
+pub fn fill_rect(x: usize, y: usize, width: usize, height: usize, color: Color) {
+    interrupts::without_interrupts(|| {
+        if let Some(console) = CONSOLE.lock().as_mut() {
+            for pixel_y in y..y + height {
+                for pixel_x in x..x + width {
+                    console.write_pixel(pixel_x, pixel_y, color);
+                }
+            }
+        }
+    });
+}
+
+pub fn draw_text(x: usize, y: usize, text: &str, color: Color, background: Color) {
+    let mut char_x = x;
+    for c in text.chars() {
+        interrupts::without_interrupts(|| {
+            if let Some(console) = CONSOLE.lock().as_mut() {
+                console.draw_char(c, char_x, y, color, background);
+            }
+        });
+        char_x += CHAR_WIDTH;
+    }
+}
+
+pub fn skip_lines(count: usize) {
+    interrupts::without_interrupts(|| {
+        if let Some(console) = CONSOLE.lock().as_mut() {
+            for _ in 0..count {
+                console.new_line();
+            }
+        }
+    });
+}
+
 #[doc(hidden)]
 pub fn _print(args: fmt::Arguments) {
+    _print_color(WHITE, args);
+}
+
+#[doc(hidden)]
+pub fn _print_color(color: Color, args: fmt::Arguments) {
     use core::fmt::Write;
     interrupts::without_interrupts(|| {
         if let Some(console) = CONSOLE.lock().as_mut() {
+            console.color = color;
             let _ = console.write_fmt(args);
         }
     });
     crate::serial::_print(args);
 }
 
-pub fn print_panic(args: fmt::Arguments) {
+#[doc(hidden)]
+pub fn _print_emergency(args: fmt::Arguments) {
     use core::fmt::Write;
+    crate::serial::print_emergency(args);
     let mut guard = match CONSOLE.try_lock() {
         Some(guard) => guard,
         None => return,
     };
     if let Some(console) = guard.as_mut() {
+        console.color = RED;
         let _ = console.write_fmt(args);
     }
 }
@@ -204,5 +278,30 @@ macro_rules! println {
     };
     ($($arg:tt)*) => {
         print!("{}\n", format_args!($($arg)*))
+    };
+}
+
+macro_rules! print_color {
+    ($color:expr, $($arg:tt)*) => {
+        $crate::console::_print_color($color, format_args!($($arg)*))
+    };
+}
+
+macro_rules! print_ok {
+    ($($arg:tt)*) => {{
+        print_color!($crate::console::GREEN, "[ok] ");
+        println!($($arg)*);
+    }};
+}
+
+macro_rules! print_error {
+    ($($arg:tt)*) => {
+        print_color!($crate::console::RED, "{}\n", format_args!($($arg)*))
+    };
+}
+
+macro_rules! print_emergency {
+    ($($arg:tt)*) => {
+        $crate::console::_print_emergency(format_args!("{}\n", format_args!($($arg)*)))
     };
 }

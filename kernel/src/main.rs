@@ -13,9 +13,11 @@ mod disk;
 mod gdt;
 mod interrupts;
 mod keyboard;
+mod logo;
 mod memory;
 mod power;
 mod shell;
+mod status;
 mod timer;
 
 use bootloader_api::config::{BootloaderConfig, Mapping};
@@ -40,11 +42,12 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     }
     let boot_info: &'static BootInfo = boot_info;
 
-    println!("Ferrite OS");
+    serial_println!("Ferrite OS");
+    logo::draw();
 
     gdt::init();
     interrupts::init();
-    println!("[ok] GDT, TSS, IDT");
+    print_ok!("GDT, TSS, IDT");
 
     memory::print_memory_map(&boot_info.memory_regions);
 
@@ -53,8 +56,8 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
         None => panic!("Bootloader did not map physical memory"),
     };
     let mut page_table = unsafe { memory::init(physical_memory_offset) };
-    println!(
-        "[ok] paging: physical memory at {:#x}",
+    print_ok!(
+        "paging: physical memory at {:#x}",
         physical_memory_offset.as_u64()
     );
     memory::check_translation(&page_table);
@@ -66,30 +69,33 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     }
 
     let stats = memory::stats();
-    println!(
-        "[ok] heap: {} KiB, used {} bytes, free {} bytes",
+    print_ok!(
+        "heap: {} KiB, used {} bytes, free {} bytes",
         stats.heap_size / 1024,
         stats.heap_used,
         stats.heap_free
     );
-    println!(
-        "[ok] frames: {} of {} free",
-        stats.free_frames, stats.total_frames
+    print_ok!(
+        "frames: {} of {} free",
+        stats.free_frames,
+        stats.total_frames
     );
 
     interrupts::init_hardware();
     timer::init();
     interrupts::enable();
-    println!("[ok] PIC, timer {} Hz, keyboard", timer::TICKS_PER_SECOND);
+    print_ok!("PIC, timer {} Hz, keyboard", timer::TICKS_PER_SECOND);
+
+    status::init();
 
     match ata::init() {
-        Ok(info) => println!(
-            "[ok] disk: {}, {} sectors, {} KiB",
+        Ok(info) => print_ok!(
+            "disk: {}, {} sectors, {} KiB",
             info.model,
             info.sectors,
             info.sectors as usize * ata::SECTOR_SIZE / 1024
         ),
-        Err(error) => println!("[fail] disk: {}", error),
+        Err(error) => print_error!("[fail] disk: {}", error),
     }
 
     let file_system = disk::mount();
@@ -98,8 +104,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
-    serial_println!("KERNEL PANIC: {}", info);
-    console::print_panic(format_args!("\nKERNEL PANIC: {}\n", info));
+    print_emergency!("\nKERNEL PANIC: {}", info);
     hlt_loop();
 }
 

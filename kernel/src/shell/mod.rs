@@ -1,7 +1,7 @@
 mod commands;
 
 use crate::disk::AtaDisk;
-use crate::keyboard;
+use crate::{console, keyboard, status};
 use alloc::string::String;
 use fs::{FileSystem, ROOT_INODE};
 
@@ -18,6 +18,7 @@ pub fn run(fs: Option<FileSystem<AtaDisk>>) -> ! {
         cwd: ROOT_INODE,
     };
     loop {
+        shell.update_status();
         shell.print_prompt();
         let line = read_line();
         let (command, args) = split_word(&line);
@@ -26,19 +27,27 @@ pub fn run(fs: Option<FileSystem<AtaDisk>>) -> ! {
         }
         match commands::find(command) {
             Some(found) => (found.run)(&mut shell, args),
-            None => println!("unknown command: {}, type help for the list", command),
+            None => print_error!("unknown command: {}, type help for the list", command),
         }
     }
 }
 
 impl Shell {
+    fn update_status(&mut self) {
+        let usage = match &mut self.fs {
+            Some(fs) => fs.usage().ok(),
+            None => None,
+        };
+        status::set_disk_usage(usage);
+    }
+
     fn print_prompt(&mut self) {
         match &mut self.fs {
             Some(fs) => match fs.path_of(self.cwd) {
-                Ok(path) => print!("ferrite:{}> ", path),
-                Err(_) => print!("ferrite:?> "),
+                Ok(path) => print_color!(console::GREEN, "ferrite:{}> ", path),
+                Err(_) => print_color!(console::GREEN, "ferrite:?> "),
             },
-            None => print!("ferrite> "),
+            None => print_color!(console::GREEN, "ferrite> "),
         }
     }
 }

@@ -75,6 +75,13 @@ pub fn _print(args: fmt::Arguments) {
     });
 }
 
+pub fn print_emergency(args: fmt::Arguments) {
+    use core::fmt::Write;
+    if let Some(mut port) = COM1_PORT.try_lock() {
+        let _ = port.write_fmt(args);
+    }
+}
+
 macro_rules! serial_print {
     ($($arg:tt)*) => {
         $crate::serial::_print(format_args!($($arg)*))
