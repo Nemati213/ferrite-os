@@ -24,7 +24,7 @@ pub const BLUE: Color = Color::new(0x5F, 0xAF, 0xFF);
 
 static CONSOLE: Mutex<Option<Console>> = Mutex::new(None);
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Color {
     red: u8,
     green: u8,
@@ -199,6 +199,25 @@ pub fn size() -> Option<(usize, usize)> {
             .as_ref()
             .map(|console| (console.info.width, console.info.height))
     })
+}
+
+pub fn text_size() -> Option<(usize, usize)> {
+    interrupts::without_interrupts(|| {
+        CONSOLE
+            .lock()
+            .as_ref()
+            .map(|console| (console.columns, console.rows))
+    })
+}
+
+pub fn draw_cell(column: usize, row: usize, c: char, color: Color, background: Color) {
+    let x = TEXT_LEFT + column * CHAR_WIDTH;
+    let y = TEXT_TOP + row * LINE_HEIGHT;
+    interrupts::without_interrupts(|| {
+        if let Some(console) = CONSOLE.lock().as_mut() {
+            console.draw_char(c, x, y, color, background);
+        }
+    });
 }
 
 pub fn fill_rect(x: usize, y: usize, width: usize, height: usize, color: Color) {

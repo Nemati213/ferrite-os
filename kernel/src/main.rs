@@ -8,6 +8,7 @@ extern crate alloc;
 mod serial;
 #[macro_use]
 mod console;
+mod apps;
 mod ata;
 mod disk;
 mod gdt;

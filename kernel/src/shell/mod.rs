@@ -3,13 +3,13 @@ mod commands;
 use crate::disk::AtaDisk;
 use crate::{console, keyboard, status};
 use alloc::string::String;
-use fs::{FileSystem, ROOT_INODE};
+use fs::{FileSystem, FsError, ROOT_INODE};
 
 const MAX_LINE_LENGTH: usize = 256;
 
 pub struct Shell {
-    fs: Option<FileSystem<AtaDisk>>,
-    cwd: u32,
+    pub fs: Option<FileSystem<AtaDisk>>,
+    pub cwd: u32,
 }
 
 pub fn run(fs: Option<FileSystem<AtaDisk>>) -> ! {
@@ -52,7 +52,29 @@ impl Shell {
     }
 }
 
-fn split_word(text: &str) -> (&str, &str) {
+pub fn mounted(shell: &mut Shell) -> Option<&mut FileSystem<AtaDisk>> {
+    if shell.fs.is_none() {
+        print_error!("file system is not mounted, run format to create it");
+    }
+    shell.fs.as_mut()
+}
+
+pub fn open_or_create(
+    fs: &mut FileSystem<AtaDisk>,
+    cwd: u32,
+    path: &str,
+) -> Result<(u32, bool), FsError> {
+    match fs.resolve(cwd, path) {
+        Ok(number) => Ok((number, false)),
+        Err(FsError::NotFound) => {
+            let number = fs.create_file(cwd, path)?;
+            Ok((number, true))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+pub fn split_word(text: &str) -> (&str, &str) {
     let text = text.trim_start();
     match text.find(' ') {
         Some(index) => (&text[..index], text[index + 1..].trim_start()),

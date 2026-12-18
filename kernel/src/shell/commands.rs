@@ -1,10 +1,11 @@
-use super::{Shell, read_line, split_word};
+use super::{Shell, mounted, open_or_create, read_line, split_word};
+use crate::apps::{self, APPS};
 use crate::ata::{self, SECTOR_SIZE};
 use crate::disk::{AtaDisk, format_and_mount};
 use crate::memory::frames::FRAME_SIZE;
 use crate::{console, memory, power, timer};
 use alloc::string::String;
-use fs::{BLOCK_SIZE, FileSystem, FsError, InodeKind, ROOT_INODE, Stat};
+use fs::{BLOCK_SIZE, FsError, InodeKind, ROOT_INODE, Stat};
 
 pub struct Command {
     pub name: &'static str,
@@ -135,6 +136,12 @@ static COMMANDS: &[Command] = &[
         run: format_disk,
     },
     Command {
+        name: "run",
+        usage: "run [app] [args]",
+        description: "start an application, without a name list them",
+        run: run_app,
+    },
+    Command {
         name: "reboot",
         usage: "reboot",
         description: "restart the computer",
@@ -200,13 +207,6 @@ fn disk(_shell: &mut Shell, _args: &str) {
         }
         None => print_error!("disk not found"),
     }
-}
-
-fn mounted(shell: &mut Shell) -> Option<&mut FileSystem<AtaDisk>> {
-    if shell.fs.is_none() {
-        print_error!("file system is not mounted, run format to create it");
-    }
-    shell.fs.as_mut()
 }
 
 fn pwd(shell: &mut Shell, _args: &str) {
@@ -404,19 +404,8 @@ fn write(shell: &mut Shell, args: &str) {
         Some(fs) => fs,
         None => return,
     };
-    let mut created = false;
-    let number = match fs.resolve(cwd, path) {
-        Ok(number) => number,
-        Err(FsError::NotFound) => match fs.create_file(cwd, path) {
-            Ok(number) => {
-                created = true;
-                number
-            }
-            Err(error) => {
-                report("write", path, error);
-                return;
-            }
-        },
+    let (number, created) = match open_or_create(fs, cwd, path) {
+        Ok(pair) => pair,
         Err(error) => {
             report("write", path, error);
             return;
@@ -595,6 +584,21 @@ fn format_disk(shell: &mut Shell, _args: &str) {
             println!("disk formatted");
         }
         Err(error) => print_error!("format: {}", error),
+    }
+}
+
+fn run_app(shell: &mut Shell, args: &str) {
+    let (name, app_args) = split_word(args);
+    if name.is_empty() {
+        println!("Applications:");
+        for app in APPS {
+            println!("  {:<22} {}", app.usage, app.description);
+        }
+        return;
+    }
+    match apps::find(name) {
+        Some(app) => (app.run)(shell, app_args),
+        None => print_error!("run: {}: no such application", name),
     }
 }
 

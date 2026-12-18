@@ -7,13 +7,41 @@ const QUEUE_SIZE: usize = 128;
 const RELEASED_BIT: u8 = 0x80;
 const EXTENDED_PREFIX: u8 = 0xE0;
 
+const KEY_ESCAPE: u8 = 0x01;
 const KEY_BACKSPACE: u8 = 0x0E;
 const KEY_TAB: u8 = 0x0F;
 const KEY_ENTER: u8 = 0x1C;
+const KEY_CTRL: u8 = 0x1D;
 const KEY_LEFT_SHIFT: u8 = 0x2A;
 const KEY_RIGHT_SHIFT: u8 = 0x36;
 const KEY_SPACE: u8 = 0x39;
 const KEY_CAPS_LOCK: u8 = 0x3A;
+
+const EXTENDED_HOME: u8 = 0x47;
+const EXTENDED_UP: u8 = 0x48;
+const EXTENDED_PAGE_UP: u8 = 0x49;
+const EXTENDED_LEFT: u8 = 0x4B;
+const EXTENDED_RIGHT: u8 = 0x4D;
+const EXTENDED_END: u8 = 0x4F;
+const EXTENDED_DOWN: u8 = 0x50;
+const EXTENDED_PAGE_DOWN: u8 = 0x51;
+const EXTENDED_DELETE: u8 = 0x53;
+
+#[derive(Clone, Copy)]
+pub enum Key {
+    Char(char),
+    Ctrl(char),
+    Up,
+    Down,
+    Left,
+    Right,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Delete,
+    Escape,
+}
 
 static QUEUE: Mutex<ScancodeQueue> = Mutex::new(ScancodeQueue::new());
 static DECODER: Mutex<Decoder> = Mutex::new(Decoder::new());
@@ -56,6 +84,7 @@ impl ScancodeQueue {
 struct Decoder {
     left_shift: bool,
     right_shift: bool,
+    ctrl: bool,
     caps_lock: bool,
     extended: bool,
 }
@@ -65,25 +94,30 @@ impl Decoder {
         Decoder {
             left_shift: false,
             right_shift: false,
+            ctrl: false,
             caps_lock: false,
             extended: false,
         }
     }
 
-    fn process(&mut self, scancode: u8) -> Option<char> {
+    fn process(&mut self, scancode: u8) -> Option<Key> {
         if scancode == EXTENDED_PREFIX {
             self.extended = true;
             return None;
         }
         if self.extended {
             self.extended = false;
-            return None;
+            return self.process_extended(scancode);
         }
 
         let released = scancode & RELEASED_BIT != 0;
         let key = scancode & !RELEASED_BIT;
 
         match key {
+            KEY_CTRL => {
+                self.ctrl = !released;
+                None
+            }
             KEY_LEFT_SHIFT => {
                 self.left_shift = !released;
                 None
@@ -99,11 +133,43 @@ impl Decoder {
                 None
             }
             _ if released => None,
-            KEY_ENTER => Some('\n'),
-            KEY_BACKSPACE => Some('\x08'),
-            KEY_TAB => Some('\t'),
-            KEY_SPACE => Some(' '),
-            _ => self.printable(key),
+            KEY_ESCAPE => Some(Key::Escape),
+            KEY_ENTER => Some(Key::Char('\n')),
+            KEY_BACKSPACE => Some(Key::Char('\x08')),
+            KEY_TAB => Some(Key::Char('\t')),
+            KEY_SPACE => Some(Key::Char(' ')),
+            _ => {
+                let c = self.printable(key)?;
+                if self.ctrl {
+                    Some(Key::Ctrl(c.to_ascii_lowercase()))
+                } else {
+                    Some(Key::Char(c))
+                }
+            }
+        }
+    }
+
+    fn process_extended(&mut self, scancode: u8) -> Option<Key> {
+        let released = scancode & RELEASED_BIT != 0;
+        let key = scancode & !RELEASED_BIT;
+        if key == KEY_CTRL {
+            self.ctrl = !released;
+            return None;
+        }
+        if released {
+            return None;
+        }
+        match key {
+            EXTENDED_UP => Some(Key::Up),
+            EXTENDED_DOWN => Some(Key::Down),
+            EXTENDED_LEFT => Some(Key::Left),
+            EXTENDED_RIGHT => Some(Key::Right),
+            EXTENDED_HOME => Some(Key::Home),
+            EXTENDED_END => Some(Key::End),
+            EXTENDED_PAGE_UP => Some(Key::PageUp),
+            EXTENDED_PAGE_DOWN => Some(Key::PageDown),
+            EXTENDED_DELETE => Some(Key::Delete),
+            _ => None,
         }
     }
 
@@ -195,11 +261,28 @@ fn next_scancode() -> u8 {
     }
 }
 
-pub fn read_char() -> char {
+pub fn read_key() -> Key {
     loop {
         let scancode = next_scancode();
-        if let Some(c) = DECODER.lock().process(scancode) {
+        if let Some(key) = DECODER.lock().process(scancode) {
+            return key;
+        }
+    }
+}
+
+pub fn read_char() -> char {
+    loop {
+        if let Key::Char(c) = read_key() {
             return c;
+        }
+    }
+}
+
+pub fn try_read_key() -> Option<Key> {
+    loop {
+        let scancode = interrupts::without_interrupts(|| QUEUE.lock().pop())?;
+        if let Some(key) = DECODER.lock().process(scancode) {
+            return Some(key);
         }
     }
 }
